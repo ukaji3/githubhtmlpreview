@@ -1,26 +1,27 @@
 <!doctype html>
 <!--
   Headless integration fixture for the content.js controller. Stubs chrome.* and
-  GHHP, reproduces GitHub's File view markup + code area, loads the REAL
-  util.js + ui.js + content.js, then drives: sync()->inject Preview tab ->
-  click Preview -> activate -> acquire(stub) -> viewer iframe (stub blob) ->
-  READY -> GHHP_RENDER round-trip.
+  GHHP, reproduces GitHub's File view markup (current SSR: aria-pressed, see
+  primer/react#8196) + code area, loads the REAL util.js + ui.js + content.js,
+  then drives: sync()->inject Preview tab -> click Preview -> activate ->
+  acquire(stub) -> viewer iframe (stub blob) -> READY -> GHHP_RENDER round-trip,
+  and checks that only the Preview segment is aria-pressed while it is shown.
   Run: google-chrome --headless=new --no-sandbox --virtual-time-budget=6000 --dump-dom
        | grep -o 'CTL_RESULT={[^<]*}'
 -->
 <html lang="en"><head><meta charset="utf-8"><title>controller fixture</title></head>
 <body>
-  <ul aria-label="File view" class="prc-SegmentedControl-SegmentedControl-x BlobTabButtons-module__SegmentedControl__y" data-variant="default" data-size="small">
-    <li class="prc-SegmentedControl-Item-z" data-selected="">
-      <button aria-current="true" class="prc-SegmentedControl-Button-w" type="button" style="--separator-color:transparent">
-        <span class="prc-SegmentedControl-Content-c segmentedControl-content">
-          <div class="prc-SegmentedControl-Text-t segmentedControl-text" data-text="Code">Code</div>
+  <ul aria-label="File view" class="prc-SegmentedControl-SegmentedControl-lqIXp SegmentedControl__GioqBZ" data-variant="default" data-size="small" data-component="SegmentedControl">
+    <li class="prc-SegmentedControl-Item-tSCQh" data-selected="" data-component="SegmentedControl.Button">
+      <button aria-pressed="true" class="prc-SegmentedControl-Button-E48xz" type="button" data-telemetry-action="code_view.blob.select_code" style="--separator-color:transparent">
+        <span class="prc-SegmentedControl-Content-1COlk segmentedControl-content">
+          <div class="prc-SegmentedControl-Text-7S2y2 segmentedControl-text" data-text="Code">Code</div>
         </span></button>
     </li>
-    <li class="prc-SegmentedControl-Item-z">
-      <button aria-current="false" class="prc-SegmentedControl-Button-w" type="button" style="--separator-color:var(--borderColor-default)">
-        <span class="prc-SegmentedControl-Content-c segmentedControl-content">
-          <div class="prc-SegmentedControl-Text-t segmentedControl-text" data-text="Blame">Blame</div>
+    <li class="prc-SegmentedControl-Item-tSCQh" data-component="SegmentedControl.Button">
+      <button aria-pressed="false" class="prc-SegmentedControl-Button-E48xz" type="button" data-telemetry-action="code_view.blob.select_blame" style="--separator-color:var(--borderColor-default)">
+        <span class="prc-SegmentedControl-Content-1COlk segmentedControl-content">
+          <div class="prc-SegmentedControl-Text-7S2y2 segmentedControl-text" data-text="Blame">Blame</div>
         </span></button>
     </li>
   </ul>
@@ -85,11 +86,19 @@
           var frame = document.getElementById('ghhp-preview-frame');
           var labels = Array.prototype.map.call(ul.querySelectorAll(':scope > li'),
             function (li) { var t = li.querySelector('[data-text],.segmentedControl-text'); return t ? t.textContent : null; });
+          var lis = Array.prototype.slice.call(ul.querySelectorAll(':scope > li'));
+          var pressed = lis.map(function (li) { var b = li.querySelector('button'); return b ? b.getAttribute('aria-pressed') : null; });
+          var previewBtn = lis[0] && lis[0].querySelector('button');
           set({
             stage: 'done',
             tries: tries,
             labels: labels,
             tabInjected: labels[0] === 'Preview' && labels.length === 3,
+            pressed: pressed,
+            // only the Preview segment may be pressed while the preview is shown
+            previewPressedOnly: JSON.stringify(pressed) === JSON.stringify(['true', 'false', 'false']),
+            noAriaCurrentWritten: lis.every(function (li) { var b = li.querySelector('button'); return b && !b.hasAttribute('aria-current'); }),
+            previewHasNoTelemetry: !!previewBtn && !previewBtn.hasAttribute('data-telemetry-action'),
             codeHidden: code ? getComputedStyle(code).display === 'none' : null,
             hostShown: !!document.getElementById('ghhp-preview-host'),
             frameExists: !!frame,

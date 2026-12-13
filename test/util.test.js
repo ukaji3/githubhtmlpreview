@@ -201,8 +201,8 @@ test('resolveNavPath: keeps in-repo paths, rejects traversal/cross-repo/absolute
 });
 
 test('segItemSelection matches GitHub SegmentedControl representation', () => {
-  assert.deepEqual(U.segItemSelection(true), { dataSelected: true, ariaCurrent: 'true', separator: 'transparent' });
-  assert.deepEqual(U.segItemSelection(false), { dataSelected: false, ariaCurrent: 'false', separator: 'var(--borderColor-default)' });
+  assert.deepEqual(U.segItemSelection(true), { dataSelected: true, ariaState: 'true', separator: 'transparent' });
+  assert.deepEqual(U.segItemSelection(false), { dataSelected: false, ariaState: 'false', separator: 'var(--borderColor-default)' });
 });
 
 test('injected scripts (LS_SHIM, NAV_INTERCEPT) are syntactically valid JS', () => {

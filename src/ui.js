@@ -8,6 +8,12 @@
  * SegmentedControl markup. All mutations are idempotent (written only when the
  * current value differs) to coexist with GitHub's React re-renders.
  *
+ * Selected-state attribute: Primer marks the selected segment with
+ * `aria-pressed` (primer/react#8196; it was `aria-current` before), and GitHub's
+ * CSS draws the white knob and the semibold label from it. stateAttrOf() reads
+ * which attribute GitHub's own buttons carry and every write mirrors it, so the
+ * Preview segment is styled by GitHub's selectors under either markup.
+ *
  * Depends on GHHPUtil.segItemSelection (src/lib/util.js).
  */
 (function () {
@@ -19,6 +25,9 @@
   const BOUND_ATTR = 'data-ghhp-bound';
   const HOST_ID = 'ghhp-preview-host';
   const FRAME_ID = 'ghhp-preview-frame';
+  // Candidate selected-state attributes, current Primer first.
+  const STATE_ATTRS = ['aria-pressed', 'aria-current'];
+  const DEFAULT_STATE_ATTR = STATE_ATTRS[0];
 
   function setAttr(el, n, v) { if (el && el.getAttribute(n) !== v) el.setAttribute(n, v); }
   function rmAttr(el, n) { if (el && el.hasAttribute(n)) el.removeAttribute(n); }
@@ -27,6 +36,23 @@
 
   function segControl() { return document.querySelector(SEG_SEL); }
 
+  // Which attribute GitHub's own segment buttons use for the selected state.
+  // Only GitHub's buttons are inspected (never our injected Preview item), and
+  // aria-pressed wins when both are present. Falls back to the current Primer
+  // attribute when the control has no recognisable buttons.
+  function stateAttrOf(ul) {
+    if (!ul || !ul.querySelectorAll) return DEFAULT_STATE_ATTR;
+    const btns = Array.from(ul.querySelectorAll(':scope > li:not([' + PREVIEW_TAB_ATTR + ']) button'));
+    for (const attr of STATE_ATTRS) {
+      if (btns.some((b) => b.hasAttribute(attr))) return attr;
+    }
+    return DEFAULT_STATE_ATTR;
+  }
+
+  function isSelectedButton(btn) {
+    return !!btn && STATE_ATTRS.some((attr) => btn.getAttribute(attr) === 'true');
+  }
+
   function codeArea() {
     return document.querySelector('[class*="CodeBlob-module__codeBlobWrapper"]')
       || document.querySelector('[class*="BlobContent-module__blobContentSection"]')
@@ -34,32 +60,37 @@
           document.querySelector('.react-code-file-contents').closest('[class*="blobContentSection"], [class*="codeBlobWrapper"], section'));
   }
 
-  function setItemSelected(li, on) {
+  // stateAttr: the selected-state attribute to write (see stateAttrOf). When
+  // omitted it is inferred from the item's control; pass it explicitly for an
+  // item that is not attached to the control yet.
+  function setItemSelected(li, on, stateAttr) {
     const st = U.segItemSelection(on);
     const btn = li.querySelector('button');
+    const attr = stateAttr || stateAttrOf(li.parentElement);
     if (st.dataSelected) setAttr(li, 'data-selected', ''); else rmAttr(li, 'data-selected');
-    setAttr(btn, 'aria-current', st.ariaCurrent);
+    setAttr(btn, attr, st.ariaState);
     setVar(btn, '--separator-color', st.separator);
   }
 
   function markSelected(previewOn) {
     const ul = segControl();
     if (!ul) return;
+    const attr = stateAttrOf(ul);
     const items = Array.from(ul.querySelectorAll(':scope > li'));
     const prev = items.find((li) => li.hasAttribute(PREVIEW_TAB_ATTR));
     const gh = items.filter((li) => !li.hasAttribute(PREVIEW_TAB_ATTR));
     if (!prev) return;
     if (previewOn) {
-      setItemSelected(prev, true);
-      gh.forEach((li) => setItemSelected(li, false));
+      setItemSelected(prev, true, attr);
+      gh.forEach((li) => setItemSelected(li, false, attr));
     } else {
-      setItemSelected(prev, false);
+      setItemSelected(prev, false, attr);
       // Restore the correct GitHub tab: check if one is already marked selected,
       // otherwise infer from the URL (/blame/ vs /blob/).
       const alreadySelected = gh.find((li) => li.hasAttribute('data-selected')
-        || (li.querySelector('button') && li.querySelector('button').getAttribute('aria-current') === 'true'));
+        || isSelectedButton(li.querySelector('button')));
       if (alreadySelected) {
-        setItemSelected(alreadySelected, true);
+        setItemSelected(alreadySelected, true, attr);
       } else {
         const isBlame = /\/blame\//.test(location.pathname);
         const target = isBlame
@@ -68,7 +99,7 @@
               return t === 'blame' || t.includes('blame');
             }) || gh[gh.length - 1]
           : gh[0];
-        if (target) setItemSelected(target, true);
+        if (target) setItemSelected(target, true, attr);
       }
     }
   }
@@ -88,12 +119,23 @@
     const items = Array.from(ul.querySelectorAll(':scope > li'));
     if (!items.length) return false;
 
+    const attr = stateAttrOf(ul);
     const li = items[0].cloneNode(true);
     li.setAttribute(PREVIEW_TAB_ATTR, '');
-    setItemSelected(li, false);
+    // The clone copies GitHub-specific attributes of the source segment (Code):
+    // drop its telemetry hooks (e.g. data-telemetry-action="code_view.blob.select_code")
+    // so a Preview click is never reported as a Code selection.
+    [li].concat(Array.from(li.querySelectorAll('*'))).forEach((el) => {
+      Array.from(el.attributes)
+        .filter((a) => /^data-telemetry/i.test(a.name))
+        .forEach((a) => el.removeAttribute(a.name));
+    });
+    const btn = li.querySelector('button');
+    // Keep only the selected-state attribute GitHub currently uses.
+    STATE_ATTRS.filter((a) => a !== attr).forEach((a) => rmAttr(btn, a));
+    setItemSelected(li, false, attr);
     const txt = li.querySelector('.segmentedControl-text, [data-text]') || li.querySelector('div, span');
     if (txt) { txt.textContent = 'Preview'; txt.setAttribute('data-text', 'Preview'); }
-    const btn = li.querySelector('button');
     if (btn) {
       btn.removeAttribute('id');
       btn.addEventListener('click', (e) => {
@@ -150,7 +192,8 @@
 
   globalThis.GHHPUi = {
     SEG_SEL: SEG_SEL, PREVIEW_TAB_ATTR: PREVIEW_TAB_ATTR, HOST_ID: HOST_ID, FRAME_ID: FRAME_ID,
-    segControl: segControl, codeArea: codeArea, setItemSelected: setItemSelected,
+    STATE_ATTRS: STATE_ATTRS,
+    segControl: segControl, codeArea: codeArea, stateAttrOf: stateAttrOf, setItemSelected: setItemSelected,
     markSelected: markSelected, bindGithubItems: bindGithubItems, injectPreviewTab: injectPreviewTab,
     ensureHost: ensureHost, showPreviewArea: showPreviewArea, hidePreviewArea: hidePreviewArea
   };
