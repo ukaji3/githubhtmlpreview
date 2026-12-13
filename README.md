@@ -141,6 +141,9 @@ google-chrome --headless=new --no-sandbox --dump-dom test/ui.fixture.html | grep
 - **CDN 依存**:KaTeX/Google Fonts 等はプレビュー時にネットワークから読み込む(sandbox CSP で許可)。
 - **GitHub の DOM 変更**:Preview セグメントは GitHub の React マークアップ(`ul[aria-label="File view"]`、
   Primer の `prc-SegmentedControl-*`)に依存して注入する。GitHub 側の大幅な変更で再調整が必要になりうる。
+  隠すコード領域は、ハッシュ付き CSS module クラス名に含まれる `codeBlobWrapper` / `blobContentSection` で
+  特定する(GitHub は `CodeBlob-module__codeBlobWrapper__*` から `codeBlobWrapper__*` へ名前を変えたため、
+  モジュール接頭辞には依存しない)。
   選択状態の属性は Primer が `aria-current` から `aria-pressed` に変更しており(primer/react#8196)、GitHub の
   CSS は `[aria-pressed=true]` で選択ノブと太字を描画する。`ui.js` は GitHub 自身のボタンが持つ属性を実行時に
   判定して同じ属性を書き換えるため、どちらのマークアップでも Preview の選択表示が GitHub の CSS に従う。

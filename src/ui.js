@@ -53,11 +53,21 @@
     return !!btn && STATE_ATTRS.some((attr) => btn.getAttribute(attr) === 'true');
   }
 
+  // The element that holds GitHub's code view (hidden while the preview shows).
+  // GitHub renamed its CSS-module classes (e.g. "CodeBlob-module__codeBlobWrapper__RS6In"
+  // became "codeBlobWrapper__v-bhvc"), so match the local class name inside the
+  // hashed class instead of the module prefix; the substring also matches the
+  // earlier names. The code wrapper comes first because it holds only the code;
+  // the enclosing content section is the next choice; the last resort is the
+  // nearest such container (or <section>) around the rendered code lines.
+  const CODE_AREA_SELECTORS = ['[class*="codeBlobWrapper"]', '[class*="blobContentSection"]'];
   function codeArea() {
-    return document.querySelector('[class*="CodeBlob-module__codeBlobWrapper"]')
-      || document.querySelector('[class*="BlobContent-module__blobContentSection"]')
-      || (document.querySelector('.react-code-file-contents') &&
-          document.querySelector('.react-code-file-contents').closest('[class*="blobContentSection"], [class*="codeBlobWrapper"], section'));
+    for (const sel of CODE_AREA_SELECTORS) {
+      const el = document.querySelector(sel);
+      if (el) return el;
+    }
+    const lines = document.querySelector('.react-code-file-contents');
+    return lines ? lines.closest(CODE_AREA_SELECTORS.concat('section').join(', ')) : null;
   }
 
   // stateAttr: the selected-state attribute to write (see stateAttrOf). When
