@@ -1,76 +1,159 @@
 <!doctype html>
 <!--
-  Headless-DOM fixture for GHHPUi. Reproduces GitHub's blob "File view"
-  SegmentedControl SSR markup (Code | Blame, Code selected) plus a code area,
-  loads the REAL src/lib/util.js + src/ui.js, runs the injection + a simulated
-  Preview click, and emits a JSON result for assertion via:
-    google-chrome --headless=new --dump-dom test/ui.fixture.html | grep GHHP_RESULT=
+  Headless-DOM fixture for GHHPUi. Runs the REAL src/lib/util.js + src/ui.js
+  against two copies of GitHub's blob "File view" SegmentedControl SSR markup
+  (Code | Blame, Code selected) plus a code area:
+    - current: Primer marks the selected segment with aria-pressed
+      (primer/react#8196) and GitHub's buttons carry data-telemetry-action;
+    - legacy:  the earlier markup that used aria-current.
+  Each scenario injects the Preview segment, simulates a Preview click, a React
+  re-render that re-selects Code, and leaving via the Code segment, then the
+  result is emitted as JSON for assertion via:
+    google-chrome --headless=new --no-sandbox --dump-dom test/ui.fixture.html | grep GHHP_RESULT=
+  "pass" is true only when every check of both scenarios holds.
 -->
 <html lang="en">
 <head><meta charset="utf-8"><title>fixture</title></head>
 <body>
-  <ul aria-label="File view" class="prc-SegmentedControl-SegmentedControl-lqIXp BlobTabButtons-module__SegmentedControl__jen2u" data-variant="default" data-size="small">
-    <li class="prc-SegmentedControl-Item-tSCQh" data-selected="">
-      <button aria-current="true" class="prc-SegmentedControl-Button-E48xz" type="button" style="--separator-color:transparent">
-        <span class="prc-SegmentedControl-Content-1COlk segmentedControl-content">
-          <div class="prc-SegmentedControl-Text-7S2y2 segmentedControl-text" data-text="Code">Code</div>
-        </span>
-      </button>
-    </li>
-    <li class="prc-SegmentedControl-Item-tSCQh">
-      <button aria-current="false" class="prc-SegmentedControl-Button-E48xz" type="button" style="--separator-color:var(--borderColor-default)">
-        <span class="prc-SegmentedControl-Content-1COlk segmentedControl-content">
-          <div class="prc-SegmentedControl-Text-7S2y2 segmentedControl-text" data-text="Blame">Blame</div>
-        </span>
-      </button>
-    </li>
-  </ul>
-  <div class="CodeBlob-module__codeBlobWrapper__RS6In">CODE CONTENT</div>
+  <div id="stage"></div>
+
+  <!-- github.com blob SSR (aria-pressed). Copied from the live page markup. -->
+  <template id="markup-current">
+    <ul aria-label="File view" class="prc-SegmentedControl-SegmentedControl-lqIXp SegmentedControl__GioqBZ" data-variant="default" data-size="small" data-component="SegmentedControl">
+      <li class="prc-SegmentedControl-Item-tSCQh" data-selected="" data-component="SegmentedControl.Button">
+        <button aria-pressed="true" class="prc-SegmentedControl-Button-E48xz" type="button" data-telemetry-action="code_view.blob.select_code" style="--separator-color:transparent">
+          <span class="prc-SegmentedControl-Content-1COlk segmentedControl-content">
+            <div class="prc-SegmentedControl-Text-7S2y2 segmentedControl-text" data-text="Code">Code</div>
+          </span>
+        </button>
+      </li>
+      <li class="prc-SegmentedControl-Item-tSCQh" data-component="SegmentedControl.Button">
+        <button aria-pressed="false" class="prc-SegmentedControl-Button-E48xz" type="button" data-telemetry-action="code_view.blob.select_blame" style="--separator-color:var(--borderColor-default)">
+          <span class="prc-SegmentedControl-Content-1COlk segmentedControl-content">
+            <div class="prc-SegmentedControl-Text-7S2y2 segmentedControl-text" data-text="Blame">Blame</div>
+          </span>
+        </button>
+      </li>
+    </ul>
+    <div class="CodeBlob-module__codeBlobWrapper__RS6In">CODE CONTENT</div>
+  </template>
+
+  <!-- Earlier github.com blob SSR (aria-current), before primer/react#8196. -->
+  <template id="markup-legacy">
+    <ul aria-label="File view" class="prc-SegmentedControl-SegmentedControl-lqIXp BlobTabButtons-module__SegmentedControl__jen2u" data-variant="default" data-size="small">
+      <li class="prc-SegmentedControl-Item-tSCQh" data-selected="">
+        <button aria-current="true" class="prc-SegmentedControl-Button-E48xz" type="button" style="--separator-color:transparent">
+          <span class="prc-SegmentedControl-Content-1COlk segmentedControl-content">
+            <div class="prc-SegmentedControl-Text-7S2y2 segmentedControl-text" data-text="Code">Code</div>
+          </span>
+        </button>
+      </li>
+      <li class="prc-SegmentedControl-Item-tSCQh">
+        <button aria-current="false" class="prc-SegmentedControl-Button-E48xz" type="button" style="--separator-color:var(--borderColor-default)">
+          <span class="prc-SegmentedControl-Content-1COlk segmentedControl-content">
+            <div class="prc-SegmentedControl-Text-7S2y2 segmentedControl-text" data-text="Blame">Blame</div>
+          </span>
+        </button>
+      </li>
+    </ul>
+    <div class="CodeBlob-module__codeBlobWrapper__RS6In">CODE CONTENT</div>
+  </template>
 
   <script src="../src/lib/util.js"></script>
   <script src="../src/ui.js"></script>
   <script>
     (function () {
-      const ul = GHHPUi.segControl();
-      const codeLiClassBefore = ul.querySelectorAll(':scope > li')[0].className;
-      const codeBtnClassBefore = ul.querySelectorAll(':scope > li')[0].querySelector('button').className;
+      function eq(a, b) { return JSON.stringify(a) === JSON.stringify(b); }
+      function telemetryAttrs(el) {
+        return [el].concat(Array.prototype.slice.call(el.querySelectorAll('*'))).reduce(function (acc, node) {
+          return acc.concat(Array.prototype.filter.call(node.attributes, function (a) { return /^data-telemetry/i.test(a.name); })
+            .map(function (a) { return a.name + '=' + a.value; }));
+        }, []);
+      }
 
-      let onPreviewCalls = 0, onLeaveCalls = 0;
-      GHHPUi.injectPreviewTab(ul, {
-        onPreview: function () { onPreviewCalls++; GHHPUi.markSelected(true); GHHPUi.showPreviewArea(); },
-        onLeave: function () { onLeaveCalls++; GHHPUi.markSelected(false); GHHPUi.hidePreviewArea(); }
-      });
+      function runScenario(name, stateAttr, otherAttr) {
+        const stage = document.getElementById('stage');
+        stage.innerHTML = '';
+        stage.appendChild(document.getElementById('markup-' + name).content.cloneNode(true));
 
-      // simulate user clicking the injected Preview segment
-      ul.querySelector('[' + GHHPUi.PREVIEW_TAB_ATTR + '] button').click();
+        const ul = GHHPUi.segControl();
+        const ghLisBefore = Array.prototype.slice.call(ul.querySelectorAll(':scope > li'));
+        const codeLiClassBefore = ghLisBefore[0].className;
+        const codeBtnClassBefore = ghLisBefore[0].querySelector('button').className;
+        const ghTelemetryBefore = ghLisBefore.map(telemetryAttrs);
 
-      const items = Array.prototype.slice.call(ul.querySelectorAll(':scope > li'));
-      const label = function (li) { var t = li.querySelector('.segmentedControl-text,[data-text]'); return t ? t.textContent : null; };
-      const ariaOf = function (li) { var b = li.querySelector('button'); return b ? b.getAttribute('aria-current') : null; };
-      const code = document.querySelector('[class*="CodeBlob-module__codeBlobWrapper"]');
+        let onPreviewCalls = 0, onLeaveCalls = 0;
+        const handlers = {
+          onPreview: function () { onPreviewCalls++; GHHPUi.markSelected(true); GHHPUi.showPreviewArea(); },
+          onLeave: function () { onLeaveCalls++; GHHPUi.markSelected(false); GHHPUi.hidePreviewArea(); }
+        };
+        GHHPUi.injectPreviewTab(ul, handlers);
+        GHHPUi.injectPreviewTab(ul, handlers); // idempotent: must not add a second Preview item
 
-      const result = {
-        count: items.length,
-        labels: items.map(label),
-        firstIsPreview: items[0].hasAttribute(GHHPUi.PREVIEW_TAB_ATTR),
-        // exact-styling match: cloned Preview li/button keep the same Primer classes as Code
-        previewLiClassMatchesCode: items[0].className === codeLiClassBefore,
-        previewBtnClassMatchesCode: items[0].querySelector('button').className === codeBtnClassBefore,
-        previewSelected: items[0].hasAttribute('data-selected') && ariaOf(items[0]) === 'true',
-        previewSeparator: items[0].querySelector('button').style.getPropertyValue('--separator-color').trim(),
-        codeDeselected: ariaOf(items[1]) === 'false',
-        codeHidden: getComputedStyle(code).display === 'none',
-        hostShown: !!document.getElementById(GHHPUi.HOST_ID),
-        onPreviewCalls: onPreviewCalls,
-        // now simulate leaving via the Code segment
-        leftOk: (function () {
-          ul.querySelectorAll(':scope > li:not([' + GHHPUi.PREVIEW_TAB_ATTR + ']) button')[0].click();
-          return onLeaveCalls === 1
-            && ariaOf(items[0]) === 'false'        // preview deselected
-            && ariaOf(items[1]) === 'true'         // code reselected
-            && getComputedStyle(code).display !== 'none'; // code shown again
-        })()
-      };
+        const items = Array.prototype.slice.call(ul.querySelectorAll(':scope > li'));
+        const btnOf = function (li) { return li.querySelector('button'); };
+        const label = function (li) { var t = li.querySelector('.segmentedControl-text,[data-text]'); return t ? t.textContent : null; };
+        const states = function () { return items.map(function (li) { return btnOf(li).getAttribute(stateAttr); }); };
+        const selected = function () { return items.map(function (li) { return li.hasAttribute('data-selected'); }); };
+        const noForeignAttr = function () { return items.every(function (li) { return !btnOf(li).hasAttribute(otherAttr); }); };
+        const code = document.querySelector('[class*="CodeBlob-module__codeBlobWrapper"]');
+
+        const s = { injected: states() };
+        const checks = {
+          count3: items.length === 3,
+          labels: eq(items.map(label), ['Preview', 'Code', 'Blame']),
+          firstIsPreview: items[0].hasAttribute(GHHPUi.PREVIEW_TAB_ATTR),
+          stateAttrDetected: GHHPUi.stateAttrOf(ul) === stateAttr,
+          // exact-styling match: cloned Preview li/button keep the same Primer classes as Code
+          previewLiClassMatchesCode: items[0].className === codeLiClassBefore,
+          previewBtnClassMatchesCode: btnOf(items[0]).className === codeBtnClassBefore,
+          // freshly injected: Preview unselected, Code still selected
+          injectedStates: eq(s.injected, ['false', 'true', 'false']) && eq(selected(), [false, true, false]),
+          // Preview must not inherit Code's telemetry hooks; GitHub's own buttons keep theirs
+          previewHasNoTelemetry: telemetryAttrs(items[0]).length === 0,
+          githubTelemetryKept: eq(items.slice(1).map(telemetryAttrs), ghTelemetryBefore)
+        };
+
+        // simulate user clicking the injected Preview segment
+        btnOf(items[0]).click();
+        s.preview = states();
+        checks.previewSelectedOnly = eq(s.preview, ['true', 'false', 'false']) && eq(selected(), [true, false, false]);
+        checks.previewSeparator = btnOf(items[0]).style.getPropertyValue('--separator-color').trim() === 'transparent';
+        checks.codeHidden = getComputedStyle(code).display === 'none';
+        checks.hostShown = !!document.getElementById(GHHPUi.HOST_ID);
+        checks.onPreviewCalls = onPreviewCalls === 1;
+
+        // simulate a React re-render re-selecting Code, then content.js sync() re-asserting
+        btnOf(items[1]).setAttribute(stateAttr, 'true');
+        items[1].setAttribute('data-selected', '');
+        GHHPUi.markSelected(true);
+        s.reasserted = states();
+        checks.reassertAfterRerender = eq(s.reasserted, ['true', 'false', 'false']) && eq(selected(), [true, false, false]);
+
+        // simulate leaving via the Code segment
+        btnOf(items[1]).click();
+        s.left = states();
+        checks.leftOk = onLeaveCalls === 1
+          && eq(s.left, ['false', 'true', 'false'])
+          && eq(selected(), [false, true, false])
+          && getComputedStyle(code).display !== 'none';
+
+        // never writes the other generation's attribute
+        checks.noForeignStateAttr = noForeignAttr();
+
+        const ok = Object.keys(checks).every(function (k) { return checks[k] === true; });
+        stage.innerHTML = '';
+        return { ok: ok, stateAttr: stateAttr, states: s, checks: checks };
+      }
+
+      let result;
+      try {
+        const current = runScenario('current', 'aria-pressed', 'aria-current');
+        const legacy = runScenario('legacy', 'aria-current', 'aria-pressed');
+        result = { pass: current.ok && legacy.ok, current: current, legacy: legacy };
+      } catch (e) {
+        result = { pass: false, error: String((e && e.message) || e) };
+      }
       const out = document.createElement('pre');
       out.id = 'ghhp-result';
       out.textContent = 'GHHP_RESULT=' + JSON.stringify(result);

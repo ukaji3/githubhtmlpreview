@@ -187,12 +187,17 @@
   }
 
   // GitHub Primer SegmentedControl item state (matches github.com blob SSR):
-  //   selected  -> <li data-selected> <button aria-current="true" --separator-color:transparent>
-  //   unselected-> <button aria-current="false" --separator-color:var(--borderColor-default)>
+  //   selected  -> <li data-selected> <button aria-pressed="true"  --separator-color:transparent>
+  //   unselected-> <li>               <button aria-pressed="false" --separator-color:var(--borderColor-default)>
+  // Primer announces the selected segment with `aria-pressed` since
+  // primer/react#8196; earlier releases used `aria-current`. GitHub's CSS keys
+  // the selected knob (CSS anchor positioning) and the semibold label on that
+  // attribute, so the NAME is chosen at runtime by GHHPUi (it mirrors whichever
+  // one GitHub's own buttons carry). This helper only returns the values.
   function segItemSelection(selected) {
     return selected
-      ? { dataSelected: true, ariaCurrent: 'true', separator: 'transparent' }
-      : { dataSelected: false, ariaCurrent: 'false', separator: 'var(--borderColor-default)' };
+      ? { dataSelected: true, ariaState: 'true', separator: 'transparent' }
+      : { dataSelected: false, ariaState: 'false', separator: 'var(--borderColor-default)' };
   }
 
   // Scripts injected (as strings) into the rendered document.

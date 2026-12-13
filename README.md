@@ -141,6 +141,9 @@ google-chrome --headless=new --no-sandbox --dump-dom test/ui.fixture.html | grep
 - **CDN 依存**:KaTeX/Google Fonts 等はプレビュー時にネットワークから読み込む(sandbox CSP で許可)。
 - **GitHub の DOM 変更**:Preview セグメントは GitHub の React マークアップ(`ul[aria-label="File view"]`、
   Primer の `prc-SegmentedControl-*`)に依存して注入する。GitHub 側の大幅な変更で再調整が必要になりうる。
+  選択状態の属性は Primer が `aria-current` から `aria-pressed` に変更しており(primer/react#8196)、GitHub の
+  CSS は `[aria-pressed=true]` で選択ノブと太字を描画する。`ui.js` は GitHub 自身のボタンが持つ属性を実行時に
+  判定して同じ属性を書き換えるため、どちらのマークアップでも Preview の選択表示が GitHub の CSS に従う。
 - 取得対象は https かつ `github.com` / `raw.githubusercontent.com`(及び 302 追従先の
   `*.githubusercontent.com`)に限定(SW が `isAllowedUrl` で要求 URL と最終 URL を検証)。
 - **sandbox CSP の `connect-src https:`**:viewer は CDN ライブラリ(KaTeX 等)が実行時に行う `fetch`/
