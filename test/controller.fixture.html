@@ -25,7 +25,13 @@
         </span></button>
     </li>
   </ul>
-  <div class="CodeBlob-module__codeBlobWrapper__RS6In">CODE CONTENT</div>
+  <section class="blobContentSection__g1-z7P">
+    <div class="codeBlobWrapper__v-bhvc" data-expect-code-area="">
+      <div class="codeBlobInner__L_BQg_">
+        <div class="react-code-file-contents codeFileContents__8OkEdf">CODE CONTENT</div>
+      </div>
+    </div>
+  </section>
   <pre id="ctl-result">CTL_RESULT={"stage":"init"}</pre>
 
   <script>
@@ -82,7 +88,7 @@
           prevBtn.click(); // -> activatePreview -> acquire -> iframe
           var rtries = 0;
           while (rtries < 80 && window.__rendered.length === 0) { await wait(50); rtries++; }
-          var code = document.querySelector('[class*="CodeBlob-module__codeBlobWrapper"]');
+          var code = document.querySelector('[data-expect-code-area]');
           var frame = document.getElementById('ghhp-preview-frame');
           var labels = Array.prototype.map.call(ul.querySelectorAll(':scope > li'),
             function (li) { var t = li.querySelector('[data-text],.segmentedControl-text'); return t ? t.textContent : null; });

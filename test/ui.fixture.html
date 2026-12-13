@@ -4,13 +4,16 @@
   against two copies of GitHub's blob "File view" SegmentedControl SSR markup
   (Code | Blame, Code selected) plus a code area:
     - current: Primer marks the selected segment with aria-pressed
-      (primer/react#8196) and GitHub's buttons carry data-telemetry-action;
-    - legacy:  the earlier markup that used aria-current.
+      (primer/react#8196), GitHub's buttons carry data-telemetry-action, and
+      the code view uses un-prefixed CSS-module class names (codeBlobWrapper__*);
+    - legacy:  the earlier markup that used aria-current and
+      CodeBlob-module__codeBlobWrapper__*.
   Each scenario injects the Preview segment, simulates a Preview click, a React
-  re-render that re-selects Code, and leaving via the Code segment, then the
-  result is emitted as JSON for assertion via:
+  re-render that re-selects Code, and leaving via the Code segment. A third
+  check covers the last-resort code area lookup. The result is emitted as JSON
+  for assertion via:
     google-chrome --headless=new --no-sandbox --dump-dom test/ui.fixture.html | grep GHHP_RESULT=
-  "pass" is true only when every check of both scenarios holds.
+  "pass" is true only when every check holds.
 -->
 <html lang="en">
 <head><meta charset="utf-8"><title>fixture</title></head>
@@ -35,10 +38,17 @@
         </button>
       </li>
     </ul>
-    <div class="CodeBlob-module__codeBlobWrapper__RS6In">CODE CONTENT</div>
+    <!-- current code view nesting (class names from the live page; code lines trimmed) -->
+    <section class="blobContentSection__g1-z7P">
+      <div class="codeBlobWrapper__v-bhvc" data-expect-code-area="">
+        <div class="codeBlobInner__L_BQg_">
+          <div class="react-code-file-contents codeFileContents__8OkEdf">CODE CONTENT</div>
+        </div>
+      </div>
+    </section>
   </template>
 
-  <!-- Earlier github.com blob SSR (aria-current), before primer/react#8196. -->
+  <!-- Earlier github.com blob SSR (aria-current, CSS-module prefixed class names), before primer/react#8196. -->
   <template id="markup-legacy">
     <ul aria-label="File view" class="prc-SegmentedControl-SegmentedControl-lqIXp BlobTabButtons-module__SegmentedControl__jen2u" data-variant="default" data-size="small">
       <li class="prc-SegmentedControl-Item-tSCQh" data-selected="">
@@ -56,7 +66,26 @@
         </button>
       </li>
     </ul>
-    <div class="CodeBlob-module__codeBlobWrapper__RS6In">CODE CONTENT</div>
+    <div class="CodeBlob-module__codeBlobWrapper__RS6In" data-expect-code-area="">CODE CONTENT</div>
+  </template>
+
+  <!-- Code lines inside a plain <section> only: exercises the last-resort lookup. -->
+  <template id="markup-fallback">
+    <section data-expect-code-area="">
+      <div>
+        <div class="react-code-file-contents">CODE CONTENT</div>
+      </div>
+    </section>
+  </template>
+
+  <!-- Current wrapper without .react-code-file-contents (shape of the live blame view):
+       must be found by the wrapper class itself, not via the code lines. -->
+  <template id="markup-wrapper-only">
+    <section class="blobContentSection__g1-z7P">
+      <div class="codeBlobWrapper__v-bhvc" data-expect-code-area="">
+        <div class="codeBlobInner__L_BQg_">CODE CONTENT</div>
+      </div>
+    </section>
   </template>
 
   <script src="../src/lib/util.js"></script>
@@ -96,7 +125,7 @@
         const states = function () { return items.map(function (li) { return btnOf(li).getAttribute(stateAttr); }); };
         const selected = function () { return items.map(function (li) { return li.hasAttribute('data-selected'); }); };
         const noForeignAttr = function () { return items.every(function (li) { return !btnOf(li).hasAttribute(otherAttr); }); };
-        const code = document.querySelector('[class*="CodeBlob-module__codeBlobWrapper"]');
+        const code = document.querySelector('[data-expect-code-area]');
 
         const s = { injected: states() };
         const checks = {
@@ -104,6 +133,8 @@
           labels: eq(items.map(label), ['Preview', 'Code', 'Blame']),
           firstIsPreview: items[0].hasAttribute(GHHPUi.PREVIEW_TAB_ATTR),
           stateAttrDetected: GHHPUi.stateAttrOf(ul) === stateAttr,
+          // the code view container is found under this scenario's class names
+          codeAreaFound: !!code && GHHPUi.codeArea() === code,
           // exact-styling match: cloned Preview li/button keep the same Primer classes as Code
           previewLiClassMatchesCode: items[0].className === codeLiClassBefore,
           previewBtnClassMatchesCode: btnOf(items[0]).className === codeBtnClassBefore,
@@ -146,11 +177,33 @@
         return { ok: ok, stateAttr: stateAttr, states: s, checks: checks };
       }
 
+      // code area lookups that do not depend on the segmented control
+      function runCodeAreaFallback() {
+        const stage = document.getElementById('stage');
+        const found = function (name) {
+          stage.innerHTML = '';
+          stage.appendChild(document.getElementById('markup-' + name).content.cloneNode(true));
+          const expected = document.querySelector('[data-expect-code-area]');
+          return !!expected && GHHPUi.codeArea() === expected;
+        };
+        const checks = {
+          // last resort: only the code lines inside a plain <section>
+          codeAreaFromCodeLines: found('fallback'),
+          // current wrapper class alone, without .react-code-file-contents
+          codeAreaFromWrapperClass: found('wrapper-only')
+        };
+        stage.innerHTML = '';
+        checks.noCodeAreaWhenAbsent = GHHPUi.codeArea() === null;
+        const ok = Object.keys(checks).every(function (k) { return checks[k] === true; });
+        return { ok: ok, checks: checks };
+      }
+
       let result;
       try {
         const current = runScenario('current', 'aria-pressed', 'aria-current');
         const legacy = runScenario('legacy', 'aria-current', 'aria-pressed');
-        result = { pass: current.ok && legacy.ok, current: current, legacy: legacy };
+        const fallback = runCodeAreaFallback();
+        result = { pass: current.ok && legacy.ok && fallback.ok, current: current, legacy: legacy, fallback: fallback };
       } catch (e) {
         result = { pass: false, error: String((e && e.message) || e) };
       }
