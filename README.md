@@ -16,8 +16,9 @@ private リポジトリ**にも対応(ログイン済みセッションの Cooki
    → このフォルダ(`manifest.json` のある場所)を選択。
 2. GitHub 上の HTML ファイル(例:`.../blob/main/docs/index.html` または `.../blame/main/docs/index.html`)を開く。
 3. ファイルビューのツールバーに **「Preview」** セグメントが追加される(Markdown の見た目と一致)。
-4. **Preview** をクリック → コード表示と入れ替わりに描画済み HTML が表示される。
-   **Code** や **Blame** をクリックで元の表示へ戻る。
+4. ページを開くと **Preview** が選択された状態になり、コード表示の代わりに描画済み HTML が表示される
+   (既定。Markdown の Preview と同じ挙動)。
+   **Code** や **Blame** をクリックで元の表示へ戻り、**Preview** をクリックで再び描画済み HTML を表示する。
 5. プレビュー内の内部 `*.html` リンクはその場で辿れる(同一リポジトリ内に制限)。外部リンクは新規タブ。
    ツールバーの拡張アイコンでも Preview/Code をトグルできる。
 
@@ -125,7 +126,8 @@ google-chrome --headless=new --no-sandbox --dump-dom test/ui.fixture.html | grep
 
 **このエクステンションはユーザーデータを一切収集・送信しない。**
 
-- 通信先は `github.com` と `*.githubusercontent.com` のみ(ユーザー操作時のみ)
+- 通信先は `github.com` と `*.githubusercontent.com` のみ。通信するのは、GitHub 上の HTML ファイルを開いたとき
+  (既定で自動プレビュー)、Preview を操作したとき、プレビュー内の内部リンクを辿ったときだけ
 - 描画キャッシュはメモリのみ(ディスク非永続、タブ閉じで消去)
 - アナリティクス・テレメトリ・外部サービス連携なし
 - `storage` / `cookies` 等の権限は使用していない
