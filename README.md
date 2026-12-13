@@ -102,7 +102,7 @@ tools/gen-icons.js       アイコン(16/32/48/128 PNG)生成スクリプト(依
 assets/icon*.png         生成済みアイコン
 test/util.test.js        util.js の Node ユニットテスト(parseSrcset/isAllowedUrl 等。node --test)
 test/ui.fixture.html     GHHPUi の Preview セグメント注入/トグルを実 DOM 検証するフィクスチャ(headless Chrome)
-test/controller.fixture.html  content.js の取得→viewer→READY→GHHP_RENDER 往復を実 DOM 検証(headless Chrome)
+test/controller.fixture.html  content.js の取得→実 viewer.html→READY→GHHP_RENDER→GHHP_VIEWER_HEIGHT 往復を実 DOM 検証(headless Chrome)
 test/height.fixture.html      viewer.js の内容高さ報告(GHHP_VIEWER_HEIGHT≥内容高さ)=二重スクロールバー修正を検証(headless Chrome)
 ```
 

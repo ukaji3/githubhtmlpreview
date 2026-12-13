@@ -4,10 +4,16 @@
   GHHP, reproduces GitHub's File view markup (current SSR: aria-pressed, see
   primer/react#8196) + code area, loads the REAL util.js + ui.js + content.js,
   then drives: sync()->inject Preview tab -> click Preview -> activate ->
-  acquire(stub) -> viewer iframe (stub blob) -> READY -> GHHP_RENDER round-trip,
-  and checks that only the Preview segment is aria-pressed while it is shown.
-  Run: google-chrome --headless=new --no-sandbox --virtual-time-budget=6000 --dump-dom
+  acquire(stub) -> viewer iframe (the REAL src/viewer.html + viewer.js, via the
+  chrome.runtime.getURL stub) -> READY -> GHHP_RENDER -> GHHP_VIEWER_HEIGHT
+  round-trip, and checks that only the Preview segment is aria-pressed while it
+  is shown. Rendering is detected from viewer.js's own "rendered (N bytes)" log.
+  The real file-based viewer replaced an earlier blob: URL stub, whose round trip
+  was intermittently lost when this page ran from file:// without
+  --allow-file-access-from-files.
+  Run: google-chrome --headless=new --no-sandbox --virtual-time-budget=10000 --dump-dom
        | grep -o 'CTL_RESULT={[^<]*}'
+  "pass" is true only when every check holds.
 -->
 <html lang="en"><head><meta charset="utf-8"><title>controller fixture</title></head>
 <body>
@@ -35,14 +41,14 @@
   <pre id="ctl-result">CTL_RESULT={"stage":"init"}</pre>
 
   <script>
-    var VIEWER = '<!doctype html><meta charset="utf-8"><scr' + 'ipt>' +
-      'parent.postMessage({type:"GHHP_VIEWER_READY"},"*");' +
-      'addEventListener("message",function(e){if(e.data&&e.data.type==="GHHP_RENDER"){' +
-      'parent.postMessage({type:"__TEST_RENDERED",len:(e.data.html||"").length},"*");}});' +
-      '</scr' + 'ipt>OK';
-    var viewerUrl = URL.createObjectURL(new Blob([VIEWER], { type: 'text/html' }));
+    // Same layout as the extension package: this file is test/, the viewer is src/viewer.html.
+    function extUrl(p) { return new URL('../' + p, location.href).href; }
+    var viewerUrl = extUrl('src/viewer.html');
+    // Taller than the 480px initial iframe, so a missing resize is detectable.
+    function payloadFor(path) { return '<div style="height:1000px">HELLO ' + path + '</div>'; }
     window.__acquire = [];
     window.__rendered = [];
+    window.__heights = [];
     window.__err = null;
     window.__ready = 0;
     window.addEventListener('error', function (e) { window.__err = String((e && e.message) || e); });
@@ -50,17 +56,24 @@
     window.chrome = {
       runtime: {
         id: 'test-ext',
-        getURL: function () { return viewerUrl; },
+        getURL: extUrl,
         onMessage: { addListener: function () {} },
         sendMessage: function () {}
       }
     };
     window.GHHP = {
       parseBlob: function () { return { owner: 'o', repo: 'r', branch: 'main', filepath: 'docs/index.html' }; },
-      acquire: function (info) { window.__acquire.push(info.filepath); return Promise.resolve('<h1>HELLO ' + info.filepath + '</h1>'); }
+      acquire: function (info) { window.__acquire.push(info.filepath); return Promise.resolve(payloadFor(info.filepath)); }
     };
     window.addEventListener('message', function (e) {
-      if (e.data && e.data.type === '__TEST_RENDERED') window.__rendered.push(e.data.len);
+      if (!e.data) return;
+      if (e.data.type === 'GHHP_VIEWER_LOG') {
+        // viewer.js logs 'rendered (<html length> bytes)' after document.write
+        var m = /^rendered \((\d+) bytes\)$/.exec(String(e.data.msg || ''));
+        if (m) window.__rendered.push(Number(m[1]));
+      } else if (e.data.type === 'GHHP_VIEWER_HEIGHT') {
+        window.__heights.push(e.data.height);
+      }
     });
   </script>
   <script src="../src/lib/util.js"></script>
@@ -87,7 +100,11 @@
           }
           prevBtn.click(); // -> activatePreview -> acquire -> iframe
           var rtries = 0;
-          while (rtries < 80 && window.__rendered.length === 0) { await wait(50); rtries++; }
+          while (rtries < 40 && window.__rendered.length === 0) { await wait(50); rtries++; }
+          // viewer.js reports its content height right after rendering
+          var htries = 0;
+          while (htries < 20 && window.__heights.length === 0) { await wait(50); htries++; }
+          await wait(100); // let content.js apply the reported height
           var code = document.querySelector('[data-expect-code-area]');
           var frame = document.getElementById('ghhp-preview-frame');
           var labels = Array.prototype.map.call(ul.querySelectorAll(':scope > li'),
@@ -95,7 +112,12 @@
           var lis = Array.prototype.slice.call(ul.querySelectorAll(':scope > li'));
           var pressed = lis.map(function (li) { var b = li.querySelector('button'); return b ? b.getAttribute('aria-pressed') : null; });
           var previewBtn = lis[0] && lis[0].querySelector('button');
-          set({
+          var heights = window.__heights.slice();
+          var lastH = heights.length ? heights[heights.length - 1] : null;
+          // content.js clamps the reported height to [200, 20000] px
+          var expectH = lastH == null ? null : Math.min(Math.max(lastH, 200), 20000) + 'px';
+          var expectedLen = payloadFor('docs/index.html').length;
+          var r = {
             stage: 'done',
             tries: tries,
             labels: labels,
@@ -111,8 +133,21 @@
             frameUsesGetURL: frame ? (frame.getAttribute('src') === viewerUrl) : false,
             readySeen: window.__ready,
             acquireCalled: window.__acquire.slice(),
-            renderedLens: window.__rendered.slice()
-          });
+            renderedLens: window.__rendered.slice(),
+            heights: heights,
+            frameHeight: frame ? frame.style.height : null,
+            // the real viewer.js rendered the payload content.js posted
+            renderedPayload: window.__rendered.length > 0 && window.__rendered.every(function (n) { return n === expectedLen; }),
+            // GHHP_VIEWER_HEIGHT reached content.js and sized the iframe
+            frameHeightFollowsReport: !!frame && expectH !== null && frame.style.height === expectH,
+            // the 1000px payload must grow the iframe beyond its 480px initial height
+            frameResized: !!frame && parseInt(frame.style.height, 10) >= 1000
+          };
+          r.pass = r.tabInjected && r.previewPressedOnly && r.noAriaCurrentWritten && r.previewHasNoTelemetry
+            && r.codeHidden === true && r.hostShown && r.frameExists && r.frameUsesGetURL
+            && r.readySeen >= 1 && JSON.stringify(r.acquireCalled) === JSON.stringify(['docs/index.html'])
+            && r.renderedPayload && r.frameHeightFollowsReport && r.frameResized;
+          set(r);
         } catch (e) { set({ stage: 'error', msg: String((e && e.message) || e) }); }
       })();
     })();
