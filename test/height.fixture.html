@@ -1,43 +1,90 @@
 <!doctype html>
 <!--
-  Headless verification of viewer.js content-height reporting (the double-scrollbar
-  fix). A load-time iframe loads the REAL src/viewer.html; the parent posts
-  GHHP_RENDER with tall content and asserts viewer.js reports GHHP_VIEWER_HEIGHT
-  >= the content height (so the parent can size the iframe to content = single
-  scrollbar). Run with: google-chrome --headless=new --virtual-time-budget=8000 --dump-dom
+  Headless verification of viewer.js content-height reporting. Each iframe loads
+  the REAL src/viewer.html; the parent posts GHHP_RENDER and records every
+  GHHP_VIEWER_HEIGHT report (the parent does NOT resize the iframes, so each
+  report is measured against a fixed iframe height):
+    - tall:     3000px content in a 200px iframe   -> reports >= 3000 (grows past the iframe)
+    - short:    one heading in a 600px iframe      -> reports the content height, < 600
+                (scrollHeight alone is floored at the iframe height)
+    - absolute: in-flow paragraph + an absolutely positioned box ending at 400px,
+                600px iframe                        -> reports 400 (box outside the flow is counted)
+    - collapse: 1000px block that shrinks to 50px after 300ms, 1200px iframe
+                                                    -> first >= 1000, last < 300 (follows shrinking)
+  Run with: google-chrome --headless=new --virtual-time-budget=8000 --dump-dom
+  "pass" is true only when every check holds.
 -->
 <html lang="en"><head><meta charset="utf-8"><title>height fixture</title></head>
 <body>
-  <iframe id="v" src="../src/viewer.html" style="width:600px;height:200px;border:0"></iframe>
+  <iframe id="tall" src="../src/viewer.html" style="width:600px;height:200px;border:0"></iframe>
+  <iframe id="short" src="../src/viewer.html" style="width:600px;height:600px;border:0"></iframe>
+  <iframe id="absolute" src="../src/viewer.html" style="width:600px;height:600px;border:0"></iframe>
+  <iframe id="collapse" src="../src/viewer.html" style="width:600px;height:1200px;border:0"></iframe>
   <pre id="h-result">H_RESULT={"stage":"init"}</pre>
   <script>
     (function () {
-      var TALL = '<!doctype html><html><body style="margin:0">'
-        + '<div style="height:3000px;background:#eee">TALL CONTENT</div>'
-        + '</body></html>';
-      var maxH = 0, ready = 0, heights = [];
+      var DOCS = {
+        tall: '<!doctype html><html><body style="margin:0">'
+          + '<div style="height:3000px;background:#eee">TALL CONTENT</div>'
+          + '</body></html>',
+        short: '<!doctype html><html><body style="margin:0">'
+          + '<div style="height:120px">SHORT CONTENT</div>'
+          + '</body></html>',
+        absolute: '<!doctype html><html><body style="margin:0">'
+          + '<p style="margin:0;height:40px">flow</p>'
+          + '<div style="position:absolute;top:300px;height:100px;width:50px">abs</div>'
+          + '</body></html>',
+        collapse: '<!doctype html><html><body style="margin:0">'
+          + '<div id="big" style="height:1000px">BIG</div>'
+          + '<script>setTimeout(function () { document.getElementById("big").style.height = "50px"; }, 300);<\/script>'
+          + '</body></html>'
+      };
+      var ids = Object.keys(DOCS);
+      var reports = {}, ready = {};
+      ids.forEach(function (id) { reports[id] = []; ready[id] = 0; });
+      function idOf(src) {
+        for (var i = 0; i < ids.length; i++) {
+          if (document.getElementById(ids[i]).contentWindow === src) return ids[i];
+        }
+        return null;
+      }
       function set(o) { try { document.getElementById('h-result').textContent = 'H_RESULT=' + JSON.stringify(o); } catch (_) {} }
       window.addEventListener('message', function (e) {
-        if (!e.data) return;
+        var id = idOf(e.source);
+        if (!id || !e.data) return;
         if (e.data.type === 'GHHP_VIEWER_READY') {
-          ready++;
-          document.getElementById('v').contentWindow.postMessage({ type: 'GHHP_RENDER', html: TALL }, '*');
+          ready[id]++;
+          e.source.postMessage({ type: 'GHHP_RENDER', html: DOCS[id] }, '*');
         } else if (e.data.type === 'GHHP_VIEWER_HEIGHT') {
-          heights.push(e.data.height);
-          if (e.data.height > maxH) maxH = e.data.height;
+          reports[id].push(e.data.height);
         }
       });
       function wait(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
+      function max(a) { return a.length ? Math.max.apply(null, a) : null; }
+      function last(a) { return a.length ? a[a.length - 1] : null; }
       (async function () {
         set({ stage: 'started' });
-        for (var i = 0; i < 60 && maxH < 3000; i++) { await wait(50); }
+        // viewer.js re-reports at 50/200/600/1200/2500ms after rendering
+        await wait(3000);
+        var checks = {
+          // grows past the iframe: tall content is fully covered (single page scrollbar)
+          reportsContentHeight: max(reports.tall) >= 3000,
+          // short content is not floored at the 600px iframe height
+          shortReportsContent: reports.short.length > 0 && max(reports.short) === 120,
+          // a box positioned outside the normal flow still counts
+          absoluteBoxCounted: reports.absolute.length > 0 && last(reports.absolute) === 400,
+          // follows content that shrinks after rendering
+          collapseFollows: reports.collapse.length > 0 && reports.collapse[0] >= 1000 && last(reports.collapse) < 300
+        };
+        var pass = ids.every(function (id) { return ready[id] === 1; })
+          && Object.keys(checks).every(function (k) { return checks[k] === true; });
         set({
           stage: 'done',
+          pass: pass,
           readySeen: ready,
-          maxHeight: maxH,
-          heightsCount: heights.length,
-          // PASS criteria: viewer reported a height that covers the 3000px content
-          reportsContentHeight: maxH >= 3000
+          maxHeight: max(reports.tall),
+          reports: reports,
+          checks: checks
         });
       })();
     })();

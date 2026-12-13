@@ -65,11 +65,14 @@ content script が iframe を内容高さに追従(scrolling="no", 200–20000px
 - **受け渡しストレージ不要**:インライン化により取得・描画は同一ページ内で完結し、
   ディスク/セッションストレージを一切使わない(`storage` 権限も不要)。
 - **単一スクロールバー(内容高さ追従)**:opaque origin の viewer iframe は内側に独自のスクロールバーを
-  持ち二重化しやすい。`viewer.js` が描画後に `documentElement`/`body` の scroll/offsetHeight の最大値を
-  測り、即時・遅延タイマ(50/200/600/1200/2500ms)・`load`・`ResizeObserver` で `GHHP_VIEWER_HEIGHT` を
-  親へ報告する。content script はこれを受けて iframe 高さを内容に追従させ(`scrolling="no"`、200–20000px に
-  clamp)、内側バーを排してページ側の単一スクロールバーへ統一する(Markdown プレビューと一致)。clamp 上限は
-  `height:100vh` 等による暴走を抑止する。
+  持ち二重化しやすい。`viewer.js` が描画後に内容の高さを測り、即時・遅延タイマ(50/200/600/1200/2500ms)・
+  `load`・`ResizeObserver` で `GHHP_VIEWER_HEIGHT` を親へ報告する。測り方は、内容が iframe からはみ出して
+  いれば `scrollHeight`、収まっていればルート要素の高さと、通常フローの外にある子孫(絶対配置など)の下端の
+  最大値とする。`scrollHeight` は iframe の高さを下回らないため、それだけでは iframe が伸びるだけで縮まない
+  (短い文書が初期の 480px のまま残り、後から縮んだ内容にも追従しない)。content script はこれを受けて
+  iframe 高さを内容に追従させ(`scrolling="no"`、200–20000px に clamp)、内側バーを排してページ側の単一
+  スクロールバーへ統一する(Markdown プレビューと一致)。`height:100%`/`100vh` のように iframe の高さから
+  大きさが決まるレイアウトは iframe の高さに連動したままで、clamp 上限がその暴走を抑止する。
 - **取得経路の host 検証とサイズ上限**:SW は要求 URL に加え、`redirect:'follow'` 後の**最終 URL** も
   `isAllowedUrl` で検証する。許可は https かつ `github.com` / `raw.githubusercontent.com` /
   `*.githubusercontent.com`(`objects`/`codeload`/`media` 等の 302 追従先)のみで、`github.com.evil.com` の
@@ -103,7 +106,7 @@ assets/icon*.png         生成済みアイコン
 test/util.test.js        util.js の Node ユニットテスト(parseSrcset/isAllowedUrl 等。node --test)
 test/ui.fixture.html     GHHPUi の Preview セグメント注入/トグルを実 DOM 検証するフィクスチャ(headless Chrome)
 test/controller.fixture.html  content.js の取得→実 viewer.html→READY→GHHP_RENDER→GHHP_VIEWER_HEIGHT 往復を実 DOM 検証(headless Chrome)
-test/height.fixture.html      viewer.js の内容高さ報告(GHHP_VIEWER_HEIGHT≥内容高さ)=二重スクロールバー修正を検証(headless Chrome)
+test/height.fixture.html      viewer.js の内容高さ報告(iframe より高い内容・短い内容・絶対配置・後から縮む内容)を検証(headless Chrome)
 ```
 
 ---
