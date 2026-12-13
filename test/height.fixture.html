@@ -12,7 +12,9 @@
     - collapse: 1000px block that shrinks to 50px after 300ms, 1200px iframe
                                                     -> first >= 1000, last < 300 (follows shrinking)
   Run with: google-chrome --headless=new --virtual-time-budget=8000 --dump-dom
-  "pass" is true only when every check holds.
+  (the script waits 3000ms after the viewers render; the budget must also cover
+  loading the four viewer iframes, so keep it well above 3000)
+  "pass" is true only when every check holds; the 120/400px checks allow +-2px.
 -->
 <html lang="en"><head><meta charset="utf-8"><title>height fixture</title></head>
 <body>
@@ -62,6 +64,9 @@
       function wait(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
       function max(a) { return a.length ? Math.max.apply(null, a) : null; }
       function last(a) { return a.length ? a[a.length - 1] : null; }
+      // viewer.js rounds fractional layout sizes up (Math.ceil); allow a few px
+      // so browser zoom or sub-pixel layout does not turn a correct report red.
+      function near(v, expected) { return typeof v === 'number' && Math.abs(v - expected) <= 2; }
       (async function () {
         set({ stage: 'started' });
         // viewer.js re-reports at 50/200/600/1200/2500ms after rendering
@@ -70,9 +75,9 @@
           // grows past the iframe: tall content is fully covered (single page scrollbar)
           reportsContentHeight: max(reports.tall) >= 3000,
           // short content is not floored at the 600px iframe height
-          shortReportsContent: reports.short.length > 0 && max(reports.short) === 120,
+          shortReportsContent: reports.short.length > 0 && near(max(reports.short), 120),
           // a box positioned outside the normal flow still counts
-          absoluteBoxCounted: reports.absolute.length > 0 && last(reports.absolute) === 400,
+          absoluteBoxCounted: reports.absolute.length > 0 && near(last(reports.absolute), 400),
           // follows content that shrinks after rendering
           collapseFollows: reports.collapse.length > 0 && reports.collapse[0] >= 1000 && last(reports.collapse) < 300
         };
