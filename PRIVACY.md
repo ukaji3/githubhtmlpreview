@@ -12,8 +12,10 @@ GitHub HTML Preview はユーザーのプライバシーを最重要視して設
 - `github.com` — リポジトリ上の HTML ファイルおよび相対アセットの取得
 - `raw.githubusercontent.com` および `*.githubusercontent.com` — GitHub がリダイレクトする raw コンテンツ配信先
 
-これらはすべて、ユーザーが明示的に Preview を操作した場合にのみ発生し、
+これらは、ユーザーが GitHub 上の HTML ファイル（blob / blame ページ）を開いたとき（既定で Preview を自動表示します）、
+Preview を操作したとき、またはプレビュー内の内部リンクを辿ったときにのみ発生し、
 ユーザーの GitHub ログインセッション（Cookie）を使用してアクセスします。
+HTML 以外のファイルや、ファイル表示以外の GitHub ページでは通信しません。
 
 ## ローカルデータ
 
